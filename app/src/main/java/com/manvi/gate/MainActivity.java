@@ -20,6 +20,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.print.PrintAttributes;
+import android.print.PrintManager;
 import android.util.Base64;
 import android.view.MotionEvent;
 import android.view.View;
@@ -196,6 +198,22 @@ public class MainActivity extends Activity {
     private void exitKiosk() {
         try { stopLockTask(); } catch (Exception ignored) {}
         finish();
+    }
+
+    // ---------- A4 printing (POs and alteration challans) through Android's own print service ----------
+    void printA4() {
+        runOnUiThread(new Runnable() {
+            public void run() {
+                try {
+                    PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                    PrintAttributes attrs = new PrintAttributes.Builder()
+                            .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                            .build();
+                    pm.print("Manvi document", web.createPrintDocumentAdapter("Manvi document"), attrs);
+                } catch (Exception e) { toast("Print error: " + e.getMessage()); }
+            }
+        });
     }
 
     // ---------- printer ----------

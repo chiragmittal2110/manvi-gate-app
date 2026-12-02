@@ -182,6 +182,10 @@
     try {
       var area = document.getElementById("printarea");
       var pc = area && area.querySelector(".pc");
+      if (area && !pc && area.querySelector(".a4doc") && window.AndroidPrinter.printPage) {   // A4 document: Android print dialog
+        window.AndroidPrinter.printPage();
+        return;
+      }
       if (pc && window.AndroidPrinter.printText) {   // preferred: the printer's own font, full speed, always dark
         window.AndroidPrinter.printText(JSON.stringify(slipToText(pc)));
         return;

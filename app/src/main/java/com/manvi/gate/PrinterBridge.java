@@ -9,7 +9,7 @@ public class PrinterBridge {
     PrinterBridge(MainActivity a) { act = a; }
 
     @JavascriptInterface
-    public String version() { return "2"; }
+    public String version() { return "3"; }
 
     @JavascriptInterface
     public boolean hasPrinter() { return act.getPrinterAddress() != null; }
@@ -21,6 +21,10 @@ public class PrinterBridge {
     /** JSON list of text lines, printed with the printer's own Font A (see EscPos.fromText). */
     @JavascriptInterface
     public void printText(final String json) { act.printTextAsync(json); }
+
+    /** Prints the page on A4 through Android's print service (HP plugin / USB OTG). Used for POs and alteration challans. */
+    @JavascriptInterface
+    public void printPage() { act.printA4(); }
 
     @JavascriptInterface
     public void choosePrinter() {
