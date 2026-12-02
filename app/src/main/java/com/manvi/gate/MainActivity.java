@@ -205,15 +205,32 @@ public class MainActivity extends Activity {
         runOnUiThread(new Runnable() {
             public void run() {
                 try {
+                    // screen pinning can stop Android's print window from opening, so release it while printing
+                    try { stopLockTask(); } catch (Exception ignored) {}
                     PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
                     PrintAttributes attrs = new PrintAttributes.Builder()
                             .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
                             .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
                             .build();
-                    pm.print("Manvi document", web.createPrintDocumentAdapter("Manvi document"), attrs);
-                } catch (Exception e) { toast("Print error: " + e.getMessage()); }
+                    final android.print.PrintJob job = pm.print("Manvi document", web.createPrintDocumentAdapter("Manvi document"), attrs);
+                    watchPrintJob(job, 0);
+                } catch (Exception e) {
+                    toast("Print error: " + e.getMessage());
+                    try { startLockTask(); } catch (Exception ignored) {}
+                }
             }
         });
+    }
+
+    /** Waits for the print window to finish (printed, cancelled or failed), then pins the screen again. */
+    private void watchPrintJob(final android.print.PrintJob job, final int tries) {
+        ui.postDelayed(new Runnable() {
+            public void run() {
+                boolean over = job.isCompleted() || job.isFailed() || job.isCancelled() || tries > 600;
+                if (over) { try { startLockTask(); } catch (Exception ignored) {} }
+                else watchPrintJob(job, tries + 1);
+            }
+        }, 1000);
     }
 
     // ---------- printer ----------
