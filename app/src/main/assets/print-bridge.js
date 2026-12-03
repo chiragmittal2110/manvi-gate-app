@@ -183,6 +183,15 @@
       var area = document.getElementById("printarea");
       var pc = area && area.querySelector(".pc");
       if (area && !pc && area.querySelector(".a4doc") && window.AndroidPrinter.printPage) {   // A4 document: Android print dialog
+        if (window.AndroidPrinter.printHtml) {   // print from a clean page so the sheet is filled
+          var fonts = "";
+          var ls = document.querySelectorAll('link[rel="stylesheet"]');
+          for (var li = 0; li < ls.length; li++) { if (/fonts\.googleapis/.test(ls[li].href)) fonts += '<link rel="stylesheet" href="' + ls[li].href + '">'; }
+          var page = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=794">' + fonts +
+            '<style>@page{size:A4;margin:0}html,body{margin:0;padding:0;background:#fff}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head><body>' + area.innerHTML + '</body></html>';
+          window.AndroidPrinter.printHtml(page, location.origin + "/");
+          return;
+        }
         window.AndroidPrinter.printPage();
         return;
       }

@@ -9,7 +9,7 @@ public class PrinterBridge {
     PrinterBridge(MainActivity a) { act = a; }
 
     @JavascriptInterface
-    public String version() { return "3"; }
+    public String version() { return "4"; }
 
     @JavascriptInterface
     public boolean hasPrinter() { return act.getPrinterAddress() != null; }
@@ -25,6 +25,10 @@ public class PrinterBridge {
     /** Prints the page on A4 through Android's print service (HP plugin / USB OTG). Used for POs and alteration challans. */
     @JavascriptInterface
     public void printPage() { act.printA4(); }
+
+    /** Prints a finished A4 page (full HTML) from a clean WebView so it fills the sheet. */
+    @JavascriptInterface
+    public void printHtml(final String html, final String base) { act.printA4Html(html, base); }
 
     @JavascriptInterface
     public void choosePrinter() {

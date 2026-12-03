@@ -222,6 +222,46 @@ public class MainActivity extends Activity {
         });
     }
 
+    // The A4 page is printed from its own clean WebView (not the live kiosk page), so it always fills the whole sheet
+    private WebView printWeb;
+    void printA4Html(final String html, final String base) {
+        runOnUiThread(new Runnable() {
+            public void run() {
+                try {
+                    try { stopLockTask(); } catch (Exception ignored) {}
+                    final WebView w = new WebView(MainActivity.this);
+                    printWeb = w;
+                    WebSettings ws = w.getSettings();
+                    ws.setJavaScriptEnabled(false);
+                    ws.setUseWideViewPort(true);
+                    ws.setLoadWithOverviewMode(true);
+                    w.setWebViewClient(new WebViewClient() {
+                        @Override public void onPageFinished(WebView v, String url) {
+                            ui.postDelayed(new Runnable() { public void run() {
+                                try {
+                                    PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                                    PrintAttributes attrs = new PrintAttributes.Builder()
+                                            .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                                            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                                            .build();
+                                    android.print.PrintJob job = pm.print("Manvi document", w.createPrintDocumentAdapter("Manvi document"), attrs);
+                                    watchPrintJob(job, 0);
+                                } catch (Exception e) {
+                                    toast("Print error: " + e.getMessage());
+                                    try { startLockTask(); } catch (Exception ignored) {}
+                                }
+                            } }, 900);
+                        }
+                    });
+                    w.loadDataWithBaseURL(base, html, "text/html", "UTF-8", null);
+                } catch (Exception e) {
+                    toast("Print error: " + e.getMessage());
+                    try { startLockTask(); } catch (Exception ignored) {}
+                }
+            }
+        });
+    }
+
     /** Waits for the print window to finish (printed, cancelled or failed), then pins the screen again. */
     private void watchPrintJob(final android.print.PrintJob job, final int tries) {
         ui.postDelayed(new Runnable() {
