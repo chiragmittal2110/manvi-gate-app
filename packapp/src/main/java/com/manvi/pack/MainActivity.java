@@ -93,6 +93,16 @@ public class MainActivity extends AppCompatActivity {
     private JSONObject editBox = null;
     private Button oldBtn;                    // "Old style" button (style not in the system)
 
+    // optional colour / size split and remarks
+    private final List<EditText[]> colorRows = new ArrayList<EditText[]>();
+    private final List<EditText[]> sizeRows = new ArrayList<EditText[]>();
+    private TextView colorTot, sizeTot;
+    private EditText qtyField;
+    private JSONObject pendingDetails = new JSONObject();
+    private boolean boxSaved = false;         // box itself saved, only the details still need to go through
+    private String savedTitle = "", savedStyle = "";
+    private int savedPcs = 0;
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -362,6 +372,40 @@ public class MainActivity extends AppCompatActivity {
         final EditText qty = field("Pieces", InputType.TYPE_CLASS_NUMBER);
         sheet.addView(qty);
 
+        qtyField = qty; boxSaved = false; colorRows.clear(); sizeRows.clear();
+        sheet.addView(label("Color (optional)", 14, false, Color.DKGRAY));
+        final LinearLayout colorBox = new LinearLayout(this);
+        colorBox.setOrientation(LinearLayout.VERTICAL);
+        sheet.addView(colorBox);
+        Button addC = bigButton("+ Add color", Color.parseColor("#4A6580"));
+        addC.setTextSize(16); addC.setMinHeight(dp(44));
+        sheet.addView(addC);
+        colorTot = label("", 15, true, RED);
+        sheet.addView(colorTot);
+        addC.setOnClickListener(v -> addRow(colorBox, colorRows, "Color", "", ""));
+
+        sheet.addView(label("Size (optional)", 14, false, Color.DKGRAY));
+        final LinearLayout sizeBox = new LinearLayout(this);
+        sizeBox.setOrientation(LinearLayout.VERTICAL);
+        sheet.addView(sizeBox);
+        Button addS = bigButton("+ Add size", Color.parseColor("#4A6580"));
+        addS.setTextSize(16); addS.setMinHeight(dp(44));
+        sheet.addView(addS);
+        sizeTot = label("", 15, true, RED);
+        sheet.addView(sizeTot);
+        addS.setOnClickListener(v -> addRow(sizeBox, sizeRows, "Size", "", ""));
+
+        sheet.addView(label("Remarks (optional)", 14, false, Color.DKGRAY));
+        final EditText remarks = field("Any note about this box", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        remarks.setSingleLine(false); remarks.setMinLines(2); remarks.setTextSize(18);
+        sheet.addView(remarks);
+        qty.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b2, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b2, int c) {}
+            public void afterTextChanged(Editable e) { refreshTotals(); }
+        });
+        if (editing && editBox != null) loadDetails(curBarcode, colorBox, sizeBox, remarks);
+
         final TextView msg = label("", 16, true, RED);
         sheet.addView(msg);
 
@@ -410,6 +454,10 @@ public class MainActivity extends AppCompatActivity {
             try { pcs = Integer.parseInt(qty.getText().toString().trim()); } catch (Exception ignored) {}
             if (typed.isEmpty()) { msg.setText("Enter the style."); return; }
             if (pcs < 1) { msg.setText("Enter the quantity (1 or more)."); return; }
+            JSONObject det = collectDetails(boxSaved ? savedPcs : pcs, remarks, msg);
+            if (det == null) return;
+            pendingDetails = det;
+            if (boxSaved) { save.setEnabled(false); sendDetails(msg, save); return; }
             String norm = norm(typed);
             String use = pickedStyle;
             if (use.isEmpty()) {
@@ -429,12 +477,14 @@ public class MainActivity extends AppCompatActivity {
             try { pcs0 = Integer.parseInt(qty.getText().toString().trim()); } catch (Exception ignored) {}
             if (norm(typed).length() < 2) { msg.setText("Enter the style."); return; }
             if (pcs0 < 1) { msg.setText("Enter the quantity (1 or more)."); return; }
+            final JSONObject det0 = collectDetails(pcs0, remarks, msg);
+            if (det0 == null) return;
             final int pcs = pcs0;
             new AlertDialog.Builder(this)
                 .setTitle("Register old style?")
                 .setMessage(typed + "\n\nThis style is not in the system. It will be registered as an old style and this box of " + pcs + " pcs counted as opening stock.\n\nCheck the style number carefully.")
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Yes, register", (d, w) -> { save.setEnabled(false); oldBtn.setEnabled(false); if (editing) doEdit(typed, pcs, true, msg, save); else doOld(typed, pcs, msg, save); })
+                .setPositiveButton("Yes, register", (d, w) -> { pendingDetails = det0; save.setEnabled(false); oldBtn.setEnabled(false); if (editing) doEdit(typed, pcs, true, msg, save); else doOld(typed, pcs, msg, save); })
                 .show();
         });
         showSheet();
@@ -500,7 +550,7 @@ public class MainActivity extends AppCompatActivity {
                 ui.post(() -> {
                     if (r.optBoolean("success", false)) {
                         prefs.edit().putString("lastStyle", styleNumber).putInt("lastQty", pcs).apply();
-                        showDone("✔ Old style box saved", styleNumber, pcs);
+                        afterBox("✔ Old style box saved", styleNumber, pcs, msg, save);
                     } else {
                         msg.setText(r.optString("message", "Could not save. Try again."));
                         save.setEnabled(true); if (oldBtn != null) oldBtn.setEnabled(true);
@@ -522,7 +572,7 @@ public class MainActivity extends AppCompatActivity {
                 final JSONObject r = call("POST", FUNCS + "boxedit", body);
                 ui.post(() -> {
                     if (r.optBoolean("success", false)) {
-                        showDone("✔ Box updated", styleNumber, pcs);
+                        afterBox("✔ Box updated", styleNumber, pcs, msg, save);
                     } else {
                         msg.setText(r.optString("message", "Could not save. Try again."));
                         save.setEnabled(true); if (oldBtn != null) oldBtn.setEnabled(true);
@@ -547,7 +597,7 @@ public class MainActivity extends AppCompatActivity {
                 ui.post(() -> {
                     if (r.optBoolean("success", false)) {
                         prefs.edit().putString("lastStyle", styleNumber).putInt("lastQty", pcs).apply();
-                        showDone("✔ Box saved", styleNumber, pcs);
+                        afterBox("✔ Box saved", styleNumber, pcs, msg, save);
                     } else {
                         msg.setText(r.optString("message", "Could not save. Try again."));
                         save.setEnabled(true);
@@ -555,6 +605,151 @@ public class MainActivity extends AppCompatActivity {
                 });
             } catch (Exception e) {
                 ui.post(() -> { msg.setText("No internet connection. Nothing was saved. Try again."); save.setEnabled(true); });
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- colour / size / remarks
+    private int currentTotal() {
+        if (boxSaved) return savedPcs;
+        try { return Integer.parseInt(qtyField.getText().toString().trim()); } catch (Exception e) { return 0; }
+    }
+
+    private void addRow(final LinearLayout box, final List<EditText[]> rows, String hintName, String name, String q) {
+        final LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        final EditText n = field(hintName, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        n.setTextSize(18); n.setText(name);
+        final EditText qq = field("Qty", InputType.TYPE_CLASS_NUMBER);
+        qq.setTextSize(18); qq.setText(q);
+        Button x = bigButton("✕", RED);
+        x.setMinHeight(dp(44)); x.setMinWidth(dp(48)); x.setPadding(dp(4), 0, dp(4), 0);
+        r.addView(n, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2));
+        LinearLayout.LayoutParams lq = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        lq.leftMargin = dp(8);
+        r.addView(qq, lq);
+        LinearLayout.LayoutParams lx = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lx.leftMargin = dp(8);
+        r.addView(x, lx);
+        final EditText[] pair = new EditText[]{n, qq};
+        rows.add(pair);
+        box.addView(r);
+        x.setOnClickListener(v -> { box.removeView(r); rows.remove(pair); refreshTotals(); });
+        qq.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b2, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b2, int c) {}
+            public void afterTextChanged(Editable e) { refreshTotals(); }
+        });
+        if (name.isEmpty()) n.requestFocus();
+        refreshTotals();
+    }
+
+    private void refreshTotals() {
+        int total = currentTotal();
+        setTot(colorTot, "Color", colorRows, total);
+        setTot(sizeTot, "Size", sizeRows, total);
+    }
+
+    private void setTot(TextView t, String name, List<EditText[]> rows, int total) {
+        if (t == null) return;
+        int sum = 0; boolean any = false;
+        for (EditText[] r : rows) {
+            String q = r[1].getText().toString().trim();
+            if (!q.isEmpty()) { any = true; try { sum += Integer.parseInt(q); } catch (Exception ignored) {} }
+        }
+        if (!any) { t.setText(""); return; }
+        boolean ok = sum == total;
+        t.setText(name + " total " + sum + " of " + total + (ok ? "  ✓" : ""));
+        t.setTextColor(ok ? GREEN : RED);
+    }
+
+    private JSONObject collectDetails(int total, EditText remarks, TextView msg) {
+        try {
+            JSONArray c = new JSONArray(), s = new JSONArray();
+            String e1 = collectSplit("Color", colorRows, total, c);
+            if (e1 != null) { msg.setText(e1); return null; }
+            String e2 = collectSplit("Size", sizeRows, total, s);
+            if (e2 != null) { msg.setText(e2); return null; }
+            JSONObject d = new JSONObject();
+            d.put("colors", c); d.put("sizes", s); d.put("remarks", remarks.getText().toString().trim());
+            return d;
+        } catch (Exception e) {
+            msg.setText("Check the color and size lines.");
+            return null;
+        }
+    }
+
+    // Rule: if any line has a quantity, every line needs one and they must add up to the box total.
+    private String collectSplit(String label, List<EditText[]> rows, int total, JSONArray out) throws Exception {
+        boolean anyQty = false, anyBlank = false; int sum = 0;
+        List<String> names = new ArrayList<String>();
+        for (EditText[] r : rows) {
+            String n = r[0].getText().toString().trim();
+            String q = r[1].getText().toString().trim();
+            if (n.isEmpty() && q.isEmpty()) continue;
+            if (n.isEmpty()) return label + ": enter a name for the line with quantity " + q + ".";
+            for (String o : names) if (o.equalsIgnoreCase(n)) return label + " \"" + n + "\" is entered twice.";
+            names.add(n);
+            JSONObject o = new JSONObject();
+            o.put("name", n);
+            if (q.isEmpty()) { anyBlank = true; o.put("qty", JSONObject.NULL); }
+            else {
+                int v;
+                try { v = Integer.parseInt(q); } catch (Exception e) { return label + " \"" + n + "\": quantity must be a whole number."; }
+                if (v < 1) return label + " \"" + n + "\": quantity must be 1 or more.";
+                anyQty = true; sum += v; o.put("qty", v);
+            }
+            out.put(o);
+        }
+        if (anyQty) {
+            if (anyBlank) return label + ": once one line has a quantity, every line needs a quantity.";
+            if (sum != total) return label + " quantities add up to " + sum + " but the box has " + total + " pcs.";
+        }
+        return null;
+    }
+
+    private void loadDetails(final String code, final LinearLayout colorBox, final LinearLayout sizeBox, final EditText remarks) {
+        net.execute(() -> {
+            try {
+                JSONObject r = call("GET", FUNCS + "boxdetails?barcode=" + URLEncoder.encode(code, "UTF-8"), null);
+                final JSONObject d = r.optJSONObject("details");
+                if (d == null) return;
+                ui.post(() -> {
+                    if (!editing || !code.equals(curBarcode)) return;
+                    JSONArray c = d.optJSONArray("colors"), s = d.optJSONArray("sizes");
+                    if (c != null) for (int i = 0; i < c.length(); i++) { JSONObject o = c.optJSONObject(i); if (o != null) addRow(colorBox, colorRows, "Color", o.optString("name"), o.isNull("qty") ? "" : String.valueOf(o.optInt("qty"))); }
+                    if (s != null) for (int i = 0; i < s.length(); i++) { JSONObject o = s.optJSONObject(i); if (o != null) addRow(sizeBox, sizeRows, "Size", o.optString("name"), o.isNull("qty") ? "" : String.valueOf(o.optInt("qty"))); }
+                    String rm = d.optString("remarks", "");
+                    if (!"null".equals(rm) && !rm.isEmpty()) remarks.setText(rm);
+                    qtyField.requestFocus();
+                });
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void afterBox(String title, String style, int pcs, TextView msg, Button save) {
+        boxSaved = true; savedTitle = title; savedStyle = style; savedPcs = pcs;
+        sendDetails(msg, save);
+    }
+
+    private void sendDetails(final TextView msg, final Button save) {
+        final JSONObject det = pendingDetails;
+        boolean empty = det.optJSONArray("colors") == null || det.optJSONArray("colors").length() == 0;
+        empty = empty && (det.optJSONArray("sizes") == null || det.optJSONArray("sizes").length() == 0) && det.optString("remarks", "").isEmpty();
+        if (empty && !editing) { showDone(savedTitle, savedStyle, savedPcs); return; }
+        final String code = curBarcode;
+        net.execute(() -> {
+            try {
+                JSONObject body = new JSONObject(det.toString());
+                body.put("barcode", code); body.put("by", who());
+                final JSONObject r = call("POST", FUNCS + "boxdetails", body);
+                ui.post(() -> {
+                    if (r.optBoolean("success", false)) showDone(savedTitle, savedStyle, savedPcs);
+                    else { msg.setText("The box is saved, but the color/size details were NOT saved: " + r.optString("message", "") + " Fix it and tap Save again."); save.setEnabled(true); }
+                });
+            } catch (Exception e) {
+                ui.post(() -> { msg.setText("The box is saved, but there was no internet for the color/size details. Tap Save again to retry."); save.setEnabled(true); });
             }
         });
     }
